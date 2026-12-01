@@ -9,6 +9,7 @@ import '../../data/models/shift_model.dart';
 import '../../data/models/transaction_model.dart';
 import '../../logic/auth/auth_cubit.dart';
 import '../../utils/currency_formatter.dart';
+import '../../core/services/pdf_receipt_service.dart';
 
 Future<void> showShiftReportModal(
   BuildContext context, {
@@ -134,6 +135,44 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
     );
   }
 
+  Future<void> _exportShiftPdf({
+    required ShiftReportPdfData pdfData,
+    required bool downloadOnly,
+  }) async {
+    if (_printing) return;
+    setState(() => _printing = true);
+    try {
+      final bytes = await PdfReceiptService.buildShiftReportPdf(pdfData);
+      final jenis = pdfData.isReportZ ? 'Laporan_Z' : 'Laporan_X';
+      final cleanDocNo = pdfData.docNo.replaceAll('#', '');
+
+      if (downloadOnly) {
+        await PdfReceiptService.shareOrDownloadPdf(
+          bytes: bytes, 
+          filename: '${jenis}_$cleanDocNo.pdf',
+        );
+      } else {
+        await PdfReceiptService.previewAndPrintPdf(
+          bytes: bytes, 
+          documentName: '${jenis}_$cleanDocNo',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memproses PDF laporan: $e'),
+            backgroundColor: AppColors.errorStrong,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _printing = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthCubit>().state;
@@ -193,6 +232,32 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
     final diffCashIdr = actualDrawerCashIdr - expectedDrawerCashIdr;
     final cashDepositIdr =
         (actualDrawerCashIdr - widget.startingCashIdr).clamp(0, 1 << 31);
+    final pdfData = ShiftReportPdfData(
+      isReportZ: _isReportZ, 
+      paperWidthMm: _paperWidthMm, 
+      printDuplicate: _printDuplicate, 
+      outletName: outletName, 
+      cashierName: cashierName, 
+      docNo: docNo, 
+      shiftName: widget.shiftName, 
+      printedAt: printedAt, 
+      startingCashIdr: widget.startingCashIdr, 
+      netSalesIdr: netSalesIdr, 
+      txCount: txCount, 
+      avgBasketIdr: avgBasketIdr, 
+      cashTotal: cashTotal, 
+      cashCount: cashCount, 
+      qrisTotal: qrisTotal, 
+      qrisCount: qrisCount, 
+      debitTotal: debitTotal, 
+      debitCount: debitCount, 
+      transferTotal: transferTotal, 
+      transferCount: transferCount, 
+      nonCashTotalIdr: nonCashTotalIdr, 
+      expectedDrawerCashIdr: expectedDrawerCashIdr, 
+      actualDrawerCashIdr: actualDrawerCashIdr, 
+      diffCashIdr: diffCashIdr,
+    );
 
     final isWide = MediaQuery.sizeOf(context).width >= 920;
 
@@ -204,7 +269,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
             event.logicalKey == LogicalKeyboardKey.keyP &&
             (HardwareKeyboard.instance.isControlPressed ||
                 HardwareKeyboard.instance.isMetaPressed)) {
-          _handleExecutePrint();
+          _exportShiftPdf(pdfData: pdfData, downloadOnly: false);
         }
       },
       child: Dialog(
@@ -406,6 +471,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                           Expanded(
                             flex: 5,
                             child: _buildControlsPane(
+                              pdfData: pdfData,
                               cashDepositIdr: cashDepositIdr,
                               nonCashTotalIdr: nonCashTotalIdr,
                               diffCashIdr: diffCashIdr,
@@ -439,6 +505,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                               scrollable: false,
                             ),
                             _buildControlsPane(
+                              pdfData: pdfData,
                               cashDepositIdr: cashDepositIdr,
                               nonCashTotalIdr: nonCashTotalIdr,
                               diffCashIdr: diffCashIdr,
@@ -858,6 +925,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
   }
 
   Widget _buildControlsPane({
+    required ShiftReportPdfData pdfData,
     required int cashDepositIdr,
     required int nonCashTotalIdr,
     required int diffCashIdr,
@@ -1080,13 +1148,12 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
               child: SizedBox(
                 height: 42,
                 child: TextButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Menyiapkan dokumen PDF laporan shift...'),
+                  onPressed: _printing
+                    ? null
+                    : () => _exportShiftPdf(
+                      pdfData: pdfData, 
+                      downloadOnly: true
                       ),
-                    );
-                  },
                   style: TextButton.styleFrom(
                     backgroundColor: AppColors.surfaceContainerLow,
                     foregroundColor: AppColors.onSurface,
@@ -1207,7 +1274,12 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
         SizedBox(
           height: 50,
           child: ElevatedButton.icon(
-            onPressed: _printing ? null : _handleExecutePrint,
+            onPressed: _printing 
+              ? null 
+              : () => _exportShiftPdf(
+                pdfData: pdfData, 
+                downloadOnly: false,
+              ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.onPrimary,

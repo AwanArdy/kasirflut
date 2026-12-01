@@ -12,6 +12,7 @@ import '../../data/models/transaction_model.dart';
 import '../../logic/auth/auth_cubit.dart';
 import '../../logic/shift/shift_cubit.dart';
 import '../../utils/currency_formatter.dart';
+import '../../core/services/pdf_receipt_service.dart';
 
 /// Menyimpan parameter buka shift sementara selama proses login berlangsung
 class PendingShiftDraft {
@@ -1069,20 +1070,42 @@ class _CloseShiftWithReceiptDialogState
     );
   }
 
-  Future<void> _handlePrintReceipt() async {
+  Future<void> _exportSideReportPdf({
+    required ShiftReportPdfData pdfData,
+    required bool downloadOnly
+  }) async {
     if (_printing) return;
     setState(() => _printing = true);
-    await Future<void>.delayed(const Duration(milliseconds: 850));
-    if (!mounted) return;
-    setState(() => _printing = false);
-    ScaffoldMessenger.of(widget.parentContext).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Struk ${_isReportZ ? 'Laporan Z' : 'Laporan X'} (${_paperWidthMm}mm) berhasil dikirim ke printer.',
-        ),
-        backgroundColor: AppColors.primaryStrong,
-      ),
-    );
+    try {
+      final bytes = await PdfReceiptService.buildShiftReportPdf(pdfData);
+      final jenis = pdfData.isReportZ ? 'Laporan_Z' : 'Laporan_X';
+      final cleanDocNo = pdfData.docNo.replaceAll('#', '');
+
+      if (downloadOnly) {
+        await PdfReceiptService.shareOrDownloadPdf(
+          bytes: bytes, 
+          filename: '${jenis}_$cleanDocNo.pdf',
+        );
+      } else {
+        await PdfReceiptService.previewAndPrintPdf(
+          bytes: bytes, 
+          documentName: '${jenis}_$cleanDocNo',
+        );
+      }
+    } catch (e) {
+      if (widget.parentContext.mounted) {
+        ScaffoldMessenger.of(widget.parentContext).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memproses PDF laporan: $e'),
+            backgroundColor: AppColors.errorStrong,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _printing = false);
+      }
+    }
   }
 
   @override
@@ -1723,6 +1746,38 @@ class _CloseShiftWithReceiptDialogState
     final totalStruk = _shiftTransactions.length;
     final baseFontSize = _paperWidthMm == 58 ? 10.5 : 11.5;
 
+    final avgBasketIdr = totalStruk > 0 ? (totalNetSales ~/ totalStruk) : 0;
+    final shiftLabel = activeShift.shiftName == 'evening'
+      ? 'Shift Sore / Malam'
+      : 'Shift Pagi';
+
+    final pdfData = ShiftReportPdfData(
+      isReportZ: _isReportZ, 
+      paperWidthMm: _paperWidthMm, 
+      printDuplicate: false, 
+      outletName: outletName, 
+      cashierName: cashierName, 
+      docNo: docNo, 
+      shiftName: shiftLabel, 
+      printedAt: printedAt, 
+      startingCashIdr: activeShift.startingCashIdr, 
+      netSalesIdr: totalNetSales, 
+      txCount: totalStruk, 
+      avgBasketIdr: avgBasketIdr, 
+      cashTotal: cashTotal, 
+      cashCount: cashCount, 
+      qrisTotal: qrisTotal, 
+      qrisCount: qrisCount, 
+      debitTotal: debitTotal,
+      debitCount: debitCount,
+      transferTotal: transferTotal, 
+      transferCount: transferCount, 
+      nonCashTotalIdr: nonCashTotal, 
+      expectedDrawerCashIdr: expectedCash, 
+      actualDrawerCashIdr: actualCash, 
+      diffCashIdr: diffCash,
+    );
+
     final receiptPaper = AnimatedContainer(
       duration: const Duration(milliseconds: 220),
       padding: const EdgeInsets.all(18),
@@ -2080,61 +2135,107 @@ class _CloseShiftWithReceiptDialogState
               color: AppColors.surface,
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 40,
+                        child: TextButton.icon(
+                          onPressed: _handleTestPrint,
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.surfaceContainerLow,
+                            foregroundColor: AppColors.primaryStrong,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(Icons.bug_report_rounded, size: 16),
+                          label: Text(
+                            'Uji Cetak',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.primaryStrong,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 40,
+                        child: TextButton.icon(
+                          onPressed: _printing
+                              ? null
+                              : () => _exportSideReportPdf(
+                                    pdfData: pdfData,
+                                    downloadOnly: true,
+                                  ),
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.surfaceContainerLow,
+                            foregroundColor: AppColors.onSurface,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.picture_as_pdf_rounded,
+                            size: 16,
+                            color: AppColors.primaryStrong,
+                          ),
+                          label: Text(
+                            'Unduh PDF',
+                            style: AppTypography.labelSm.copyWith(
+                              color: AppColors.onSurface,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 SizedBox(
                   height: 44,
-                  child: TextButton.icon(
-                    onPressed: _handleTestPrint,
-                    style: TextButton.styleFrom(
-                      backgroundColor: AppColors.surfaceContainerLow,
-                      foregroundColor: AppColors.primaryStrong,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: ElevatedButton.icon(
+                    onPressed: _printing
+                        ? null
+                        : () => _exportSideReportPdf(
+                              pdfData: pdfData,
+                              downloadOnly: false,
+                            ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.onPrimary,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    icon: const Icon(Icons.bug_report_rounded, size: 17),
+                    icon: _printing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.onPrimary,
+                            ),
+                          )
+                        : const Icon(Icons.print_rounded, size: 18),
                     label: Text(
-                      'Uji Cetak',
-                      style: AppTypography.labelSm.copyWith(
-                        color: AppColors.primaryStrong,
+                      _printing
+                          ? 'Menyiapkan PDF...'
+                          : 'Cetak PDF ${_isReportZ ? 'Laporan Z' : 'Laporan X'}',
+                      style: AppTypography.labelMd.copyWith(
+                        color: AppColors.onPrimary,
                         fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: 44,
-                    child: ElevatedButton.icon(
-                      onPressed: _printing ? null : _handlePrintReceipt,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: AppColors.onPrimary,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: _printing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.onPrimary,
-                              ),
-                            )
-                          : const Icon(Icons.print_rounded, size: 18),
-                      label: Text(
-                        _printing ? 'Mencetak...' : 'Cetak Struk',
-                        style: AppTypography.labelMd.copyWith(
-                          color: AppColors.onPrimary,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.1,
-                        ),
+                        letterSpacing: 0.1,
                       ),
                     ),
                   ),

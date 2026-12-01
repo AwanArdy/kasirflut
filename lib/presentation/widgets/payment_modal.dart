@@ -9,6 +9,7 @@ import '../../logic/auth/auth_cubit.dart';
 import '../../logic/cart/cart_cubit.dart';
 import '../../logic/checkout/checkout_cubit.dart';
 import '../../utils/currency_formatter.dart';
+import '../../core/services/pdf_receipt_service.dart';
 
 /// Formatter ribuan otomatis untuk input nominal uang tunai (contoh: 100000 -> 100.000)
 class _ThousandsFormatter extends TextInputFormatter {
@@ -798,12 +799,51 @@ Future<void> showReceiptModal(
           Future<void> handlePrint() async {
             if (isPrinting) return;
             setState(() => isPrinting = true);
-            await Future<void>.delayed(const Duration(milliseconds: 650));
-            if (!ctx.mounted) return;
-            setState(() => isPrinting = false);
-            showFeedback(
-              'Struk ${tx.noNota} siap dicetak (mode simulasi printer thermal).',
-            );
+            try {
+              final pdfBytes = await PdfReceiptService.buildTransactionReceiptPdf(
+                tx: tx, 
+                outletName: outletName, 
+                cashierName: cashierName,
+                paperWidthMm: 58,
+              );
+              await PdfReceiptService.previewAndPrintPdf(
+                bytes: pdfBytes, 
+                documentName: 'Struk_${tx.noNota}',
+              );
+            } catch (e) {
+              if (ctx.mounted) {
+                showFeedback('Gagal menyiapkan PDF struk: $e');
+              }
+            } finally {
+              if (ctx.mounted) {
+                setState(() => isPrinting = false);
+              }
+            }
+          }
+
+          Future<void> handleDownloadPdf() async {
+            if (isPrinting) return;
+            setState(() => isPrinting = true);
+            try {
+              final pdfBytes = await PdfReceiptService.buildTransactionReceiptPdf(
+                tx: tx, 
+                outletName: outletName, 
+                cashierName: cashierName, 
+                paperWidthMm: 58,
+              );
+              await PdfReceiptService.shareOrDownloadPdf(
+                bytes: pdfBytes, 
+                filename: 'Struk_${tx.noNota}.pdf',
+              );
+            } catch (e) {
+              if (ctx.mounted) {
+                showFeedback('Gagal mengunduh PDF struk: $e');
+              }
+            } finally {
+              if (ctx.mounted) {
+                setState(() => isPrinting = false);
+              }
+            }
           }
 
           return Dialog(
@@ -1245,9 +1285,7 @@ Future<void> showReceiptModal(
                         _SquareIconButton(
                           icon: Icons.download_rounded,
                           tooltip: 'Unduh PDF Struk',
-                          onTap: () => showFeedback(
-                            'e-Struk ${tx.noNota}.pdf siap disimpan',
-                          ),
+                          onTap: handleDownloadPdf,
                         ),
                       ],
                     ),
