@@ -8,6 +8,7 @@ import '../../data/local/app_database.dart';
 import '../../data/models/transaction_model.dart';
 import '../../logic/auth/auth_cubit.dart';
 import '../../utils/currency_formatter.dart';
+import '../../core/services/csv_export_service.dart';
 
 enum _SyncFilter { all, pending, synced, voided, failed }
 
@@ -26,6 +27,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   TransactionModel? _selectedTx;
   bool _loading = true;
   bool _syncingAll = false;
+  bool _exportingCsv = false;
 
   DateTime _selectedDate = DateTime.now();
   _SyncFilter _syncFilter = _SyncFilter.all;
@@ -213,6 +215,111 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         backgroundColor: AppColors.primaryStrong,
       ),
     );
+  }
+
+  Future<void> _exportCsvFile() async {
+    if (_exportingCsv) return;
+
+    final rows = _filteredTransactions;
+    if (rows.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tidak ada data transaksi untuk diekspor pada filter saat ini.',
+          ),
+          backgroundColor: AppColors.warningText,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _exportingCsv = true);
+
+    try {
+      final authState = context.read<AuthCubit>().state;
+      final cashierName = authState is AuthAuthenticated
+          ? authState.session.userName
+          : 'Kasir Bertugas';
+      final dayTx = _dateFilteredTransactions;
+
+      final csvRows = <CsvExportRow>[];
+      for (int i = 0; i < rows.length; i++) {
+        final tx = rows[i];
+        final dayIndex = dayTx.indexOf(tx);
+        final nota = _formatFullNota(tx, dayIndex >= 0 ? dayIndex : i);
+        final timeStr =
+            DateFormat('yyyy-MM-dd HH:mm:ss').format(tx.soldAt.toLocal());
+        final cust = (tx.customerName != null && tx.customerName!.trim().isNotEmpty)
+            ? tx.customerName!.trim()
+            : 'Walk-in';
+        final itemSummary = tx.items.isEmpty
+            ? 'Paket Transaksi POS'
+            : tx.items.map((e) => '${e.name} x${e.qty}').join('; ');
+        final itemsTotal =
+            tx.items.fold<int>(0, (sum, item) => sum + item.lineTotalIdr);
+        final subtotal = tx.subtotalIdr > 0
+            ? tx.subtotalIdr
+            : (itemsTotal > 0 ? itemsTotal : tx.totalIdr);
+
+        csvRows.add(
+          CsvExportRow(
+            noNota: nota,
+            waktu: timeStr,
+            kasir: cashierName,
+            tipeOrder: _orderTypeLabel(tx.orderType),
+            pelanggan: cust,
+            rincianItem: itemSummary,
+            metodePembayaran: _paymentLabel(tx.paymentMethod),
+            status: _effectiveSyncStatus(tx).toUpperCase(),
+            subtotalIdr: subtotal,
+            diskonIdr: tx.discountIdr,
+            pajakIdr: tx.taxIdr,
+            totalIdr: tx.totalIdr,
+            referensi: tx.serverId ?? tx.idempotencyKey,
+          ),
+        );
+      }
+
+      final dateSlug = DateFormat('yyyy-MM-dd').format(_selectedDate);
+      final filterTag =
+          _syncFilter == _SyncFilter.all ? '' : '_${_syncFilter.name}';
+      final filename = 'Riwayat_Transaksi_$dateSlug$filterTag.csv';
+
+      final result = await CsvExportService.exportTransactions(
+        filename: filename,
+        rows: csvRows,
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          backgroundColor: AppColors.primaryStrong,
+          content: Text(
+            'Berhasil mengekspor ${result.rowCount} transaksi ke:\n${result.savedLocation}',
+          ),
+          action: SnackBarAction(
+            label: 'Salin CSV',
+            textColor: AppColors.onPrimary,
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: result.csvContent));
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengekspor CSV: $e'),
+          backgroundColor: AppColors.errorStrong,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportingCsv = false);
+      }
+    }
   }
 
   Future<void> _exportCsvToClipboard() async {
@@ -457,8 +564,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                         ),
                         _TopActionButton(
                           icon: Icons.download_rounded,
-                          label: 'Ekspor CSV',
-                          onTap: _exportCsvToClipboard,
+                          label: _exportingCsv ? 'Mengekspor...' : 'Ekspor CSV',
+                          onTap: _exportCsvFile,
                         ),
                         InkWell(
                           onTap: _syncAllPending,
