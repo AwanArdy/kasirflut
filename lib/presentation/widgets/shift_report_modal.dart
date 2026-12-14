@@ -14,22 +14,26 @@ import '../../core/services/pdf_receipt_service.dart';
 Future<void> showShiftReportModal(
   BuildContext context, {
   required ShiftModel shift,
-  int startingCashIdr = 0,
+  int? startingCashIdr,
   int? actualPhysicalCashIdr,
   String shiftName = 'Shift Kasir',
   DateTime? openedAt,
-  bool defaultReportZ = true,
+  bool defaultReportZ = false,
+  bool lockReportType = true,
 }) async {
   await showDialog<void>(
     context: context,
+    barrierDismissible: !defaultReportZ,
     barrierColor: AppColors.onSurface.withValues(alpha: 0.55),
     builder: (_) => ShiftReportModal(
       shift: shift,
-      startingCashIdr: startingCashIdr,
-      actualPhysicalCashIdr: actualPhysicalCashIdr,
+      startingCashIdr: startingCashIdr ?? shift.startingCashIdr,
+      actualPhysicalCashIdr:
+          actualPhysicalCashIdr ?? shift.actualPhysicalCashIdr,
       shiftName: shiftName,
-      openedAt: openedAt,
+      openedAt: openedAt ?? shift.openedAt.toLocal(),
       defaultReportZ: defaultReportZ,
+      lockReportType: lockReportType,
     ),
   );
 }
@@ -41,6 +45,7 @@ class ShiftReportModal extends StatefulWidget {
   final String shiftName;
   final DateTime? openedAt;
   final bool defaultReportZ;
+  final bool lockReportType;
 
   const ShiftReportModal({
     super.key,
@@ -49,7 +54,8 @@ class ShiftReportModal extends StatefulWidget {
     this.actualPhysicalCashIdr,
     this.shiftName = 'Shift Kasir',
     this.openedAt,
-    this.defaultReportZ = true,
+    this.defaultReportZ = false,
+    this.lockReportType = true,
   });
 
   @override
@@ -86,14 +92,17 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
   Future<void> _loadShiftTransactions() async {
     final rows = await AppDatabase.instance.getRecentTransactions(limit: 200);
-    final now = DateTime.now();
-    final startBoundary = widget.openedAt ??
-        DateTime(now.year, now.month, now.day);
+    final startBoundary = widget.openedAt ?? widget.shift.openedAt.toLocal();
+    final endBoundary = widget.shift.closedAt?.toLocal();
 
     final filtered = rows.where((tx) {
-      return !tx.soldAt.toLocal().isBefore(
-            startBoundary.subtract(const Duration(minutes: 1)),
-          );
+      final sold = tx.soldAt.toLocal();
+      final afterStart = !sold.isBefore(
+        startBoundary.subtract(const Duration(minutes: 1)),
+      );
+      final beforeEnd = endBoundary == null ||
+          !sold.isAfter(endBoundary.add(const Duration(minutes: 1)));
+      return afterStart && beforeEnd;
     }).toList();
 
     if (mounted) {
@@ -119,22 +128,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
     );
   }
 
-  Future<void> _handleExecutePrint() async {
-    if (_printing) return;
-    setState(() => _printing = true);
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!mounted) return;
-    setState(() => _printing = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Struk ${_isReportZ ? 'Laporan Z' : 'Laporan X'} (${_paperWidthMm}mm) berhasil dikirim ke printer.',
-        ),
-        backgroundColor: AppColors.primaryStrong,
-      ),
-    );
-  }
-
   Future<void> _exportShiftPdf({
     required ShiftReportPdfData pdfData,
     required bool downloadOnly,
@@ -148,12 +141,12 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
       if (downloadOnly) {
         await PdfReceiptService.shareOrDownloadPdf(
-          bytes: bytes, 
+          bytes: bytes,
           filename: '${jenis}_$cleanDocNo.pdf',
         );
       } else {
         await PdfReceiptService.previewAndPrintPdf(
-          bytes: bytes, 
+          bytes: bytes,
           documentName: '${jenis}_$cleanDocNo',
         );
       }
@@ -190,7 +183,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
         : '#RPT-X-$docDateTag-001';
     final printedAt = DateFormat('dd MMM yyyy, HH:mm').format(now);
 
-    // Hitung ringkasan transaksi dari SQLite
     int cashTotal = 0;
     int cashCount = 0;
     int qrisTotal = 0;
@@ -220,8 +212,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
       }
     }
 
-    final netSalesIdr =
-        cashTotal + qrisTotal + debitTotal + transferTotal;
+    final netSalesIdr = cashTotal + qrisTotal + debitTotal + transferTotal;
     final nonCashTotalIdr = qrisTotal + debitTotal + transferTotal;
     final txCount = _shiftTransactions.length;
     final avgBasketIdr = txCount > 0 ? (netSalesIdr ~/ txCount) : 0;
@@ -232,30 +223,31 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
     final diffCashIdr = actualDrawerCashIdr - expectedDrawerCashIdr;
     final cashDepositIdr =
         (actualDrawerCashIdr - widget.startingCashIdr).clamp(0, 1 << 31);
+
     final pdfData = ShiftReportPdfData(
-      isReportZ: _isReportZ, 
-      paperWidthMm: _paperWidthMm, 
-      printDuplicate: _printDuplicate, 
-      outletName: outletName, 
-      cashierName: cashierName, 
-      docNo: docNo, 
-      shiftName: widget.shiftName, 
-      printedAt: printedAt, 
-      startingCashIdr: widget.startingCashIdr, 
-      netSalesIdr: netSalesIdr, 
-      txCount: txCount, 
-      avgBasketIdr: avgBasketIdr, 
-      cashTotal: cashTotal, 
-      cashCount: cashCount, 
-      qrisTotal: qrisTotal, 
-      qrisCount: qrisCount, 
-      debitTotal: debitTotal, 
-      debitCount: debitCount, 
-      transferTotal: transferTotal, 
-      transferCount: transferCount, 
-      nonCashTotalIdr: nonCashTotalIdr, 
-      expectedDrawerCashIdr: expectedDrawerCashIdr, 
-      actualDrawerCashIdr: actualDrawerCashIdr, 
+      isReportZ: _isReportZ,
+      paperWidthMm: _paperWidthMm,
+      printDuplicate: _printDuplicate,
+      outletName: outletName,
+      cashierName: cashierName,
+      docNo: docNo,
+      shiftName: widget.shiftName,
+      printedAt: printedAt,
+      startingCashIdr: widget.startingCashIdr,
+      netSalesIdr: netSalesIdr,
+      txCount: txCount,
+      avgBasketIdr: avgBasketIdr,
+      cashTotal: cashTotal,
+      cashCount: cashCount,
+      qrisTotal: qrisTotal,
+      qrisCount: qrisCount,
+      debitTotal: debitTotal,
+      debitCount: debitCount,
+      transferTotal: transferTotal,
+      transferCount: transferCount,
+      nonCashTotalIdr: nonCashTotalIdr,
+      expectedDrawerCashIdr: expectedDrawerCashIdr,
+      actualDrawerCashIdr: actualDrawerCashIdr,
       diffCashIdr: diffCashIdr,
     );
 
@@ -300,8 +292,10 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                         color: AppColors.surfaceContainerHigh,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Icon(
-                        Icons.print_rounded,
+                      child: Icon(
+                        _isReportZ
+                            ? Icons.lock_reset_rounded
+                            : Icons.analytics_rounded,
                         color: AppColors.primaryStrong,
                         size: 26,
                       ),
@@ -316,7 +310,9 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                             spacing: 8,
                             children: [
                               Text(
-                                'Cetak Laporan Shift Kasir',
+                                _isReportZ
+                                    ? 'Laporan Z — Tutup Shift Resmi'
+                                    : 'Laporan X — Audit Tengah Shift',
                                 style: AppTypography.headlineSm.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -327,19 +323,30 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.surfaceContainer,
+                                  color: _isReportZ
+                                      ? AppColors.primaryContainer
+                                      : AppColors.warningBg,
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  'REPORT X / Z',
-                                  style: AppTypography.labelXs,
+                                  _isReportZ
+                                      ? 'REPORT Z (FINAL)'
+                                      : 'REPORT X (INTERIM)',
+                                  style: AppTypography.labelXs.copyWith(
+                                    color: _isReportZ
+                                        ? AppColors.onPrimaryContainer
+                                        : AppColors.warningText,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Pratinjau struk thermal 80mm/58mm untuk audit tengah shift (Laporan X) dan penutupan akhir buku kasir (Laporan Z).',
+                            _isReportZ
+                                ? 'Shift telah resmi ditutup. Cetak atau unduh PDF Laporan Z sebagai arsip setor kas.'
+                                : 'Audit shift berjalan tanpa menutup kasir. Transaksi masih dapat dilanjutkan setelah cetak.',
                             style: AppTypography.labelSm,
                           ),
                         ],
@@ -367,7 +374,7 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                 ),
               ),
 
-              // 2. Toolbar: Report X vs Z & Lebar Kertas
+              // 2. Toolbar: Status Mode Terkunci & Lebar Kertas
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
@@ -378,35 +385,84 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                   runSpacing: 10,
                   spacing: 12,
                   children: [
-                    // Segmented Tab Switcher
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(12),
+                    if (widget.lockReportType)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _isReportZ
+                                  ? Icons.verified_rounded
+                                  : Icons.lock_open_rounded,
+                              size: 18,
+                              color: AppColors.primaryStrong,
+                            ),
+                            const SizedBox(width: 8),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _isReportZ
+                                      ? 'Laporan Z (Final / Tutup Buku)'
+                                      : 'Laporan X (Audit Shift Berjalan)',
+                                  style: AppTypography.labelMd.copyWith(
+                                    fontSize: 13,
+                                    letterSpacing: 0,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  _isReportZ
+                                      ? 'Shift sudah terkunci • Register di-reset ke 0'
+                                      : 'Kas register tetap buka • Tanpa reset counter',
+                                  style: AppTypography.labelXs.copyWith(
+                                    fontSize: 10,
+                                    color: AppColors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _ReportTabButton(
+                              selected: !_isReportZ,
+                              icon: Icons.analytics_rounded,
+                              title: 'Laporan X (Interim)',
+                              subtitle: 'Audit berjalan • Kas tetap buka',
+                              onTap: () => setState(() => _isReportZ = false),
+                            ),
+                            const SizedBox(width: 4),
+                            _ReportTabButton(
+                              selected: _isReportZ,
+                              icon: Icons.lock_reset_rounded,
+                              title: 'Laporan Z (Final / Tutup)',
+                              subtitle: 'Tutup buku • Reset counter',
+                              badge: 'RESMI',
+                              onTap: () => setState(() => _isReportZ = true),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _ReportTabButton(
-                            selected: !_isReportZ,
-                            icon: Icons.analytics_rounded,
-                            title: 'Laporan X (Interim)',
-                            subtitle: 'Audit berjalan • Kas tetap buka',
-                            onTap: () => setState(() => _isReportZ = false),
-                          ),
-                          const SizedBox(width: 4),
-                          _ReportTabButton(
-                            selected: _isReportZ,
-                            icon: Icons.lock_reset_rounded,
-                            title: 'Laporan Z (Final / Tutup)',
-                            subtitle: 'Tutup buku • Reset counter',
-                            badge: 'RESMI',
-                            onTap: () => setState(() => _isReportZ = true),
-                          ),
-                        ],
-                      ),
-                    ),
 
                     // Paper Width Selector
                     Row(
@@ -621,7 +677,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Store Header
                 Column(
                   children: [
                     Container(
@@ -660,7 +715,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
                 const _DashedDivider(thick: true),
 
-                // Report Banner
                 Column(
                   children: [
                     Text(
@@ -699,7 +753,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
                 const _DashedDivider(thick: true),
 
-                // Section 1: Sales Summary
                 Text(
                   '[ 1. RINGKASAN PENJUALAN ]',
                   style: TextStyle(
@@ -731,7 +784,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
                 const _DashedDivider(thick: true),
 
-                // Section 2: Payment Breakdown
                 Text(
                   '[ 2. RINCIAN METODE PEMBAYARAN ]',
                   style: TextStyle(
@@ -782,7 +834,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
                 const _DashedDivider(thick: true),
 
-                // Section 3: Cash Drawer Reconciliation
                 Text(
                   '[ 3. REKONSILIASI KAS LACI ]',
                   style: TextStyle(
@@ -852,7 +903,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
 
                 const _DashedDivider(thick: true),
 
-                // Signatures
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Row(
@@ -934,7 +984,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Printer Hardware Card
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -1001,7 +1050,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
         ),
         const SizedBox(height: 14),
 
-        // Quick Audit Highlight Box
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -1136,7 +1184,6 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
         ),
         const SizedBox(height: 14),
 
-        // Export & Share
         Text(
           'EKSPOR & NOTIFIKASI MANAJER',
           style: AppTypography.labelXs.copyWith(letterSpacing: 0.6),
@@ -1149,11 +1196,11 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                 height: 42,
                 child: TextButton.icon(
                   onPressed: _printing
-                    ? null
-                    : () => _exportShiftPdf(
-                      pdfData: pdfData, 
-                      downloadOnly: true
-                      ),
+                      ? null
+                      : () => _exportShiftPdf(
+                            pdfData: pdfData,
+                            downloadOnly: true,
+                          ),
                   style: TextButton.styleFrom(
                     backgroundColor: AppColors.surfaceContainerLow,
                     foregroundColor: AppColors.onSurface,
@@ -1252,16 +1299,23 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                 child: TextButton(
                   onPressed: () => Navigator.of(context).pop(),
                   style: TextButton.styleFrom(
-                    backgroundColor: AppColors.surfaceContainerLow,
-                    foregroundColor: AppColors.onSurfaceVariant,
+                    backgroundColor: _isReportZ
+                        ? AppColors.dangerBg
+                        : AppColors.surfaceContainerLow,
+                    foregroundColor: _isReportZ
+                        ? AppColors.errorStrong
+                        : AppColors.onSurfaceVariant,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   child: Text(
-                    'Batal / Tutup',
+                    _isReportZ ? 'Selesai & Keluar' : 'Tutup Pratinjau',
                     style: AppTypography.labelMd.copyWith(
-                      color: AppColors.onSurfaceVariant,
+                      color: _isReportZ
+                          ? AppColors.errorStrong
+                          : AppColors.onSurfaceVariant,
+                      fontWeight: _isReportZ ? FontWeight.w700 : null,
                       letterSpacing: 0,
                     ),
                   ),
@@ -1274,12 +1328,12 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
         SizedBox(
           height: 50,
           child: ElevatedButton.icon(
-            onPressed: _printing 
-              ? null 
-              : () => _exportShiftPdf(
-                pdfData: pdfData, 
-                downloadOnly: false,
-              ),
+            onPressed: _printing
+                ? null
+                : () => _exportShiftPdf(
+                      pdfData: pdfData,
+                      downloadOnly: false,
+                    ),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.onPrimary,
@@ -1300,8 +1354,8 @@ class _ShiftReportModalState extends State<ShiftReportModal> {
                 : const Icon(Icons.print_rounded, size: 21),
             label: Text(
               _printing
-                  ? 'Mengirim ke Printer...'
-                  : 'Cetak Struk Sekarang (Ctrl + P)',
+                  ? 'Menyiapkan PDF...'
+                  : 'Cetak ${_isReportZ ? 'Laporan Z' : 'Laporan X'} (Ctrl + P)',
               style: AppTypography.labelMd.copyWith(
                 color: AppColors.onPrimary,
                 fontWeight: FontWeight.w700,

@@ -12,7 +12,6 @@ import '../../data/models/transaction_model.dart';
 import '../../logic/auth/auth_cubit.dart';
 import '../../logic/shift/shift_cubit.dart';
 import '../../utils/currency_formatter.dart';
-import '../../core/services/pdf_receipt_service.dart';
 
 /// Menyimpan parameter buka shift sementara selama proses login berlangsung
 class PendingShiftDraft {
@@ -82,7 +81,6 @@ class PosBlurredBackdrop extends StatelessWidget {
         IgnorePointer(
           child: Column(
             children: [
-              // Simulated TopNavBar
               Container(
                 height: 74,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -136,8 +134,6 @@ class PosBlurredBackdrop extends StatelessWidget {
                   ],
                 ),
               ),
-
-              // Simulated Empty POS Canvas + Sidebar
               Expanded(
                 child: Row(
                   children: [
@@ -380,7 +376,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
         0;
   }
 
-  /// Nilai fallback internal untuk kompatibilitas API & model shift
   String get _autoShiftName => DateTime.now().hour < 15 ? 'morning' : 'evening';
 
   void _selectQuickNominal(int amount) {
@@ -451,7 +446,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Modal Buka Shift
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -511,7 +505,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
           ),
           const SizedBox(height: 20),
 
-          // Identitas Kasir: Form Email & Password (jika belum login) atau Card Kasir Bertugas
           if (widget.isLoginMode) ...[
             Text(
               'Akun Kasir',
@@ -706,7 +699,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
             const SizedBox(height: 16),
           ],
 
-          // Modal Awal / Float Cash Input & Quick Chips
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -774,7 +766,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
           ),
           const SizedBox(height: 8),
 
-          // Quick Nominal Chips
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -815,7 +806,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
           ),
           const SizedBox(height: 16),
 
-          // Catatan Pembukaan Shift (Opsional)
           Row(
             children: [
               Text(
@@ -861,7 +851,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
           ),
           const SizedBox(height: 14),
 
-          // SOP Alert Box
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
@@ -891,7 +880,6 @@ class _OpenShiftModalCardState extends State<OpenShiftModalCard> {
           ),
           const SizedBox(height: 20),
 
-          // Action Row
           Row(
             children: [
               if (!widget.isLoginMode) ...[
@@ -973,7 +961,7 @@ Future<void> showOpenShiftDialog(BuildContext context) async {
   );
 }
 
-/// Modal Tutup Shift & Rekonsiliasi Kas (dengan Panel Struk Laporan X/Z Side-by-Side)
+/// Modal Tutup Shift & Rekonsiliasi Kas (Laporan Z hanya muncul SETELAH tombol tutup shift ditekan)
 Future<void> showCloseShiftDialog(
   BuildContext context,
   ShiftModel activeShift,
@@ -1007,12 +995,7 @@ class _CloseShiftWithReceiptDialogState
   late final TextEditingController _cashController;
   final TextEditingController _notesController = TextEditingController();
 
-  bool _showReportPreview = false;
-  bool _isReportZ = true;
-  int _paperWidthMm = 80;
-  bool _printing = false;
-  bool _highlightReceipt = false;
-
+  bool _showSummaryPreview = false;
   List<TransactionModel> _shiftTransactions = [];
   bool _loadingTx = true;
 
@@ -1055,59 +1038,6 @@ class _CloseShiftWithReceiptDialogState
       ) ??
       0;
 
-  Future<void> _handleTestPrint() async {
-    setState(() => _highlightReceipt = true);
-    await Future<void>.delayed(const Duration(milliseconds: 280));
-    if (!mounted) return;
-    setState(() => _highlightReceipt = false);
-    ScaffoldMessenger.of(widget.parentContext).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Uji cetak terkirim ke printer thermal! Sinyal laci kasir aktif.',
-        ),
-        backgroundColor: AppColors.primaryStrong,
-      ),
-    );
-  }
-
-  Future<void> _exportSideReportPdf({
-    required ShiftReportPdfData pdfData,
-    required bool downloadOnly
-  }) async {
-    if (_printing) return;
-    setState(() => _printing = true);
-    try {
-      final bytes = await PdfReceiptService.buildShiftReportPdf(pdfData);
-      final jenis = pdfData.isReportZ ? 'Laporan_Z' : 'Laporan_X';
-      final cleanDocNo = pdfData.docNo.replaceAll('#', '');
-
-      if (downloadOnly) {
-        await PdfReceiptService.shareOrDownloadPdf(
-          bytes: bytes, 
-          filename: '${jenis}_$cleanDocNo.pdf',
-        );
-      } else {
-        await PdfReceiptService.previewAndPrintPdf(
-          bytes: bytes, 
-          documentName: '${jenis}_$cleanDocNo',
-        );
-      }
-    } catch (e) {
-      if (widget.parentContext.mounted) {
-        ScaffoldMessenger.of(widget.parentContext).showSnackBar(
-          SnackBar(
-            content: Text('Gagal memproses PDF laporan: $e'),
-            backgroundColor: AppColors.errorStrong,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _printing = false);
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = widget.parentContext.read<AuthCubit>().state;
@@ -1133,7 +1063,6 @@ class _CloseShiftWithReceiptDialogState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // KIRI: Card Modal Tutup Shift
                   ConstrainedBox(
                     constraints: const BoxConstraints(
                       maxWidth: 560,
@@ -1141,16 +1070,14 @@ class _CloseShiftWithReceiptDialogState
                     ),
                     child: _buildCloseShiftCard(cashierName: cashierName),
                   ),
-
-                  // KANAN: Panel Struk Laporan X/Z (muncul di sebelahnya saat diklik)
-                  if (_showReportPreview) ...[
+                  if (_showSummaryPreview) ...[
                     const SizedBox(width: 16),
                     ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: _paperWidthMm == 58 ? 360 : 430,
+                      constraints: const BoxConstraints(
+                        maxWidth: 400,
                         maxHeight: 740,
                       ),
-                      child: _buildSideReportReceiptCard(
+                      child: _buildPreCloseDraftCard(
                         outletName: outletName,
                         cashierName: cashierName,
                       ),
@@ -1158,7 +1085,6 @@ class _CloseShiftWithReceiptDialogState
                   ],
                 ],
               )
-            // Layar sempit (< 960px): bertumpuk vertikal dalam satu scroll
             : ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560, maxHeight: 740),
                 child: SingleChildScrollView(
@@ -1169,9 +1095,9 @@ class _CloseShiftWithReceiptDialogState
                         cashierName: cashierName,
                         scrollable: false,
                       ),
-                      if (_showReportPreview) ...[
+                      if (_showSummaryPreview) ...[
                         const SizedBox(height: 16),
-                        _buildSideReportReceiptCard(
+                        _buildPreCloseDraftCard(
                           outletName: outletName,
                           cashierName: cashierName,
                           scrollable: false,
@@ -1261,7 +1187,7 @@ class _CloseShiftWithReceiptDialogState
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Hitung total uang fisik dan selesaikan buku kas harian',
+                    'Hitung uang fisik laci. Laporan Z resmi akan otomatis muncul setelah shift ditutup.',
                     style: AppTypography.bodySm,
                   ),
                 ],
@@ -1587,14 +1513,14 @@ class _CloseShiftWithReceiptDialogState
               child: TextButton.icon(
                 onPressed: () {
                   setState(() {
-                    _showReportPreview = !_showReportPreview;
+                    _showSummaryPreview = !_showSummaryPreview;
                   });
                 },
                 style: TextButton.styleFrom(
-                  backgroundColor: _showReportPreview
+                  backgroundColor: _showSummaryPreview
                       ? AppColors.primaryContainer
                       : AppColors.surfaceContainerLow,
-                  foregroundColor: _showReportPreview
+                  foregroundColor: _showSummaryPreview
                       ? AppColors.onPrimaryContainer
                       : AppColors.primaryStrong,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1603,17 +1529,17 @@ class _CloseShiftWithReceiptDialogState
                   ),
                 ),
                 icon: Icon(
-                  _showReportPreview
+                  _showSummaryPreview
                       ? Icons.visibility_off_rounded
-                      : Icons.print_rounded,
+                      : Icons.receipt_long_rounded,
                   size: 19,
                 ),
                 label: Text(
-                  _showReportPreview
-                      ? 'Sembunyikan Struk'
-                      : 'Cetak Laporan X/Z',
+                  _showSummaryPreview
+                      ? 'Sembunyikan Rincian'
+                      : 'Cek Rincian Kas',
                   style: AppTypography.labelMd.copyWith(
-                    color: _showReportPreview
+                    color: _showSummaryPreview
                         ? AppColors.onPrimaryContainer
                         : AppColors.primaryStrong,
                     fontWeight: FontWeight.w700,
@@ -1657,7 +1583,7 @@ class _CloseShiftWithReceiptDialogState
                     ),
                     icon: const Icon(Icons.lock_rounded, size: 19),
                     label: Text(
-                      'Tutup Shift & Keluar',
+                      'Tutup Shift & Laporan Z',
                       style: AppTypography.labelMd.copyWith(
                         color: AppColors.errorStrong,
                         fontWeight: FontWeight.w700,
@@ -1696,8 +1622,8 @@ class _CloseShiftWithReceiptDialogState
     );
   }
 
-  /// Panel Kanan: Pratinjau Struk Laporan X / Z Thermal
-  Widget _buildSideReportReceiptCard({
+  /// Panel Kanan: Pratinjau Pra-Tutup (Read-Only, cetak Laporan Z baru aktif setelah konfirmasi tutup shift)
+  Widget _buildPreCloseDraftCard({
     required String outletName,
     required String cashierName,
     bool scrollable = true,
@@ -1706,13 +1632,6 @@ class _CloseShiftWithReceiptDialogState
     final actualCash = _actualCash;
     final expectedCash = activeShift.expectedCashIdr;
     final diffCash = actualCash - expectedCash;
-
-    final now = DateTime.now();
-    final docDateTag = DateFormat('yyyyMMdd').format(now);
-    final docNo = _isReportZ
-        ? '#RPT-Z-$docDateTag-001'
-        : '#RPT-X-$docDateTag-001';
-    final printedAt = DateFormat('dd MMM yyyy, HH:mm').format(now);
 
     int cashCount = 0;
     int qrisCount = 0;
@@ -1744,49 +1663,13 @@ class _CloseShiftWithReceiptDialogState
     final nonCashTotal = qrisTotal + debitTotal + transferTotal;
     final totalNetSales = cashTotal + nonCashTotal;
     final totalStruk = _shiftTransactions.length;
-    final baseFontSize = _paperWidthMm == 58 ? 10.5 : 11.5;
+    const baseFontSize = 11.5;
 
-    final avgBasketIdr = totalStruk > 0 ? (totalNetSales ~/ totalStruk) : 0;
-    final shiftLabel = activeShift.shiftName == 'evening'
-      ? 'Shift Sore / Malam'
-      : 'Shift Pagi';
-
-    final pdfData = ShiftReportPdfData(
-      isReportZ: _isReportZ, 
-      paperWidthMm: _paperWidthMm, 
-      printDuplicate: false, 
-      outletName: outletName, 
-      cashierName: cashierName, 
-      docNo: docNo, 
-      shiftName: shiftLabel, 
-      printedAt: printedAt, 
-      startingCashIdr: activeShift.startingCashIdr, 
-      netSalesIdr: totalNetSales, 
-      txCount: totalStruk, 
-      avgBasketIdr: avgBasketIdr, 
-      cashTotal: cashTotal, 
-      cashCount: cashCount, 
-      qrisTotal: qrisTotal, 
-      qrisCount: qrisCount, 
-      debitTotal: debitTotal,
-      debitCount: debitCount,
-      transferTotal: transferTotal, 
-      transferCount: transferCount, 
-      nonCashTotalIdr: nonCashTotal, 
-      expectedDrawerCashIdr: expectedCash, 
-      actualDrawerCashIdr: actualCash, 
-      diffCashIdr: diffCash,
-    );
-
-    final receiptPaper = AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
+    final receiptPaper = Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(12),
-        border: _highlightReceipt
-            ? Border.all(color: AppColors.primaryStrong, width: 2)
-            : null,
         boxShadow: [
           BoxShadow(
             color: AppColors.onSurface.withValues(alpha: 0.06),
@@ -1796,7 +1679,7 @@ class _CloseShiftWithReceiptDialogState
         ],
       ),
       child: DefaultTextStyle(
-        style: TextStyle(
+        style: const TextStyle(
           fontFamily: 'monospace',
           fontSize: baseFontSize,
           height: 1.42,
@@ -1816,50 +1699,26 @@ class _CloseShiftWithReceiptDialogState
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  'TERATUR POS • Cloud & Offline Ready',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: baseFontSize - 1,
-                    color: AppColors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const _ReceiptDashedLine(thick: true),
-            Column(
-              children: [
-                Text(
-                  _isReportZ
-                      ? '*** LAPORAN Z - TUTUP SHIFT RESMI ***'
-                      : '*** LAPORAN X - AUDIT BERJALAN ***',
+                const Text(
+                  'DRAFT PRA-TUTUP SHIFT (BELUM FINAL)',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    fontSize: baseFontSize + 0.5,
-                    color: _isReportZ
-                        ? AppColors.primaryStrong
-                        : AppColors.warningText,
-                  ),
-                ),
-                Text(
-                  _isReportZ
-                      ? 'REGISTER DI-RESET KE COUNTER 0'
-                      : 'KAS REGISTER TETAP BERJALAN',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: baseFontSize - 1.5,
-                    color: AppColors.onSurfaceVariant,
+                    fontSize: baseFontSize,
+                    color: AppColors.warningText,
                   ),
                 ),
               ],
             ),
-            const _ReceiptDashedLine(),
-            _slipRow('No. Laporan:', docNo, boldValue: true),
-            _slipRow('Kasir:', cashierName, boldValue: true),
-            _slipRow('Waktu Cetak:', '$printedAt WIB'),
             const _ReceiptDashedLine(thick: true),
-            Text(
+            _slipRow('Kasir:', cashierName, boldValue: true),
+            _slipRow(
+              'Mulai Shift:',
+              DateFormat('dd MMM yyyy, HH:mm')
+                  .format(activeShift.openedAt.toLocal()),
+            ),
+            const _ReceiptDashedLine(thick: true),
+            const Text(
               '[ 1. RINGKASAN PENJUALAN ]',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
@@ -1882,7 +1741,7 @@ class _CloseShiftWithReceiptDialogState
             ),
             _slipRow('Total Struk:', '$totalStruk Struk'),
             const _ReceiptDashedLine(thick: true),
-            Text(
+            const Text(
               '[ 2. METODE PEMBAYARAN ]',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
@@ -1912,7 +1771,7 @@ class _CloseShiftWithReceiptDialogState
                   formatRupiah(transferTotal)),
             ],
             const _ReceiptDashedLine(thick: true),
-            Text(
+            const Text(
               '[ 3. REKONSILIASI KAS LACI ]',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
@@ -1962,48 +1821,6 @@ class _CloseShiftWithReceiptDialogState
                 ],
               ),
             ),
-            const _ReceiptDashedLine(thick: true),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text('Kasir,',
-                            style: TextStyle(fontSize: baseFontSize - 1.5)),
-                        const SizedBox(height: 24),
-                        Text(
-                          '( $cashierName )',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: baseFontSize - 1.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text('Supervisor,',
-                            style: TextStyle(fontSize: baseFontSize - 1.5)),
-                        const SizedBox(height: 24),
-                        Text(
-                          '( ............... )',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: baseFontSize - 1.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
@@ -2024,97 +1841,49 @@ class _CloseShiftWithReceiptDialogState
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Header Struk Laporan
           Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 14, 12),
             decoration: const BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
             ),
-            child: Column(
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.receipt_long_rounded,
-                      size: 20,
-                      color: AppColors.primaryStrong,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Pratinjau Struk Shift',
-                        style: AppTypography.labelMd.copyWith(
-                          letterSpacing: 0,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    // Toggle 80mm / 58mm
-                    _miniPaperChip(
-                      label: '80mm',
-                      selected: _paperWidthMm == 80,
-                      onTap: () => setState(() => _paperWidthMm = 80),
-                    ),
-                    const SizedBox(width: 4),
-                    _miniPaperChip(
-                      label: '58mm',
-                      selected: _paperWidthMm == 58,
-                      onTap: () => setState(() => _paperWidthMm = 58),
-                    ),
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: () => setState(() => _showReportPreview = false),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.close_rounded,
-                          size: 17,
-                          color: AppColors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
+                const Icon(
+                  Icons.receipt_long_rounded,
+                  size: 20,
+                  color: AppColors.primaryStrong,
                 ),
-                const SizedBox(height: 10),
-                // Report X vs Z Switcher
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Rincian Pra-Tutup Shift',
+                    style: AppTypography.labelMd.copyWith(
+                      letterSpacing: 0,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _miniReportTab(
-                          label: 'Laporan X (Interim)',
-                          selected: !_isReportZ,
-                          onTap: () => setState(() => _isReportZ = false),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: _miniReportTab(
-                          label: 'Laporan Z (Final)',
-                          selected: _isReportZ,
-                          onTap: () => setState(() => _isReportZ = true),
-                        ),
-                      ),
-                    ],
+                ),
+                InkWell(
+                  onTap: () => setState(() => _showSummaryPreview = false),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      size: 17,
+                      color: AppColors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-
-          // Scrollable Thermal Slip
           if (scrollable)
             Flexible(
               child: SingleChildScrollView(
@@ -2127,175 +1896,40 @@ class _CloseShiftWithReceiptDialogState
               padding: const EdgeInsets.all(14),
               child: receiptPaper,
             ),
-
-          // Footer Print Controls
           Container(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
             decoration: const BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: TextButton.icon(
-                          onPressed: _handleTestPrint,
-                          style: TextButton.styleFrom(
-                            backgroundColor: AppColors.surfaceContainerLow,
-                            foregroundColor: AppColors.primaryStrong,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(Icons.bug_report_rounded, size: 16),
-                          label: Text(
-                            'Uji Cetak',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.primaryStrong,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: TextButton.icon(
-                          onPressed: _printing
-                              ? null
-                              : () => _exportSideReportPdf(
-                                    pdfData: pdfData,
-                                    downloadOnly: true,
-                                  ),
-                          style: TextButton.styleFrom(
-                            backgroundColor: AppColors.surfaceContainerLow,
-                            foregroundColor: AppColors.onSurface,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.picture_as_pdf_rounded,
-                            size: 16,
-                            color: AppColors.primaryStrong,
-                          ),
-                          label: Text(
-                            'Unduh PDF',
-                            style: AppTypography.labelSm.copyWith(
-                              color: AppColors.onSurface,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    onPressed: _printing
-                        ? null
-                        : () => _exportSideReportPdf(
-                              pdfData: pdfData,
-                              downloadOnly: false,
-                            ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: AppColors.onPrimary,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: _printing
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.onPrimary,
-                            ),
-                          )
-                        : const Icon(Icons.print_rounded, size: 18),
-                    label: Text(
-                      _printing
-                          ? 'Menyiapkan PDF...'
-                          : 'Cetak PDF ${_isReportZ ? 'Laporan Z' : 'Laporan X'}',
-                      style: AppTypography.labelMd.copyWith(
-                        color: AppColors.onPrimary,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.1,
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.warningBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 17,
+                    color: AppColors.warningText,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Cetak PDF & Struk Laporan Z baru aktif setelah Anda menekan tombol "Tutup Shift & Laporan Z".',
+                      style: AppTypography.labelXs.copyWith(
+                        color: AppColors.warningText,
+                        height: 1.35,
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _miniPaperChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : AppColors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: AppTypography.labelXs.copyWith(
-            color: selected ? AppColors.onPrimary : AppColors.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _miniReportTab({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: AppTypography.labelXs.copyWith(
-            color: selected
-                ? AppColors.onPrimaryContainer
-                : AppColors.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          ),
-        ),
       ),
     );
   }

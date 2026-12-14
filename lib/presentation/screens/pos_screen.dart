@@ -15,6 +15,7 @@ import '../widgets/order_sidebar_widget.dart';
 import '../widgets/payment_modal.dart';
 import '../widgets/settings_modal.dart';
 import '../widgets/shift_modals.dart';
+import '../widgets/shift_report_modal.dart';
 import '../widgets/update_dialog.dart';
 import 'transaction_history_screen.dart';
 
@@ -118,19 +119,37 @@ class _PosScreenState extends State<PosScreen> {
           },
         ),
         BlocListener<ShiftCubit, ShiftState>(
-          listener: (context, state) {
+          listener: (context, state) async {
             if (state is ShiftClosedSummary) {
               final s = state.closedShift;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    'Shift ditutup (${s.status.toUpperCase()}). '
+                    'Shift resmi ditutup (${s.status.toUpperCase()}). '
                     'Selisih kas: ${formatRupiah(s.differenceIdr ?? 0)}',
                   ),
+                  backgroundColor: AppColors.primaryStrong,
                 ),
               );
-              // Tutup shift = otomatis logout
-              context.read<AuthCubit>().logout();
+
+              // Wajib tampilkan & cetak Laporan Z resmi SETELAH shift benar-benar tutup
+              await showShiftReportModal(
+                context,
+                shift: s,
+                startingCashIdr: s.startingCashIdr,
+                actualPhysicalCashIdr: s.actualPhysicalCashIdr,
+                shiftName: s.shiftName == 'evening'
+                    ? 'Shift Sore / Malam'
+                    : 'Shift Pagi',
+                openedAt: s.openedAt.toLocal(),
+                defaultReportZ: true,
+                lockReportType: true,
+              );
+
+              // Setelah dialog Laporan Z ditutup, baru logout akun kasir
+              if (context.mounted) {
+                context.read<AuthCubit>().logout();
+              }
             } else if (state is ShiftError) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -150,6 +169,13 @@ class _PosScreenState extends State<PosScreen> {
               if (shiftState is ShiftLoading) {
                 return const Center(
                   child: CircularProgressIndicator(color: AppColors.primary),
+                );
+              }
+
+              // Saat proses cetak Laporan Z pasca-tutup shift berlangsung, tampilkan backdrop blur bersih
+              if (shiftState is ShiftClosedSummary) {
+                return const PosBlurredBackdrop(
+                  child: SizedBox.shrink(),
                 );
               }
 

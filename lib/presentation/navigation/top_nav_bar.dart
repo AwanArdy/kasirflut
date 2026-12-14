@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_typography.dart';
 import '../../data/local/app_database.dart';
@@ -11,6 +12,7 @@ import '../../utils/currency_formatter.dart';
 import '../widgets/offline_queue_modal.dart';
 import '../widgets/settings_modal.dart';
 import '../widgets/shift_modals.dart';
+import '../widgets/shift_report_modal.dart';
 
 class TopNavBar extends StatelessWidget {
   final int activeTabIndex;
@@ -33,7 +35,7 @@ class TopNavBar extends StatelessWidget {
         : 'Kasir';
 
     return Container(
-      height: 74,
+      height: 70,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.96),
@@ -50,60 +52,26 @@ class TopNavBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Brand Identity
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.25),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Icon(
-              Icons.point_of_sale_rounded,
-              color: AppColors.onPrimary,
-              size: 20,
+          // Brand Logo (Tanpa background & ukuran lebih besar)
+          Tooltip(
+            message: 'TERATUR POS',
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: SvgPicture.asset(
+                'lib/assets/logo.svg',
+                fit: BoxFit.contain,
+              ),
             ),
           ),
-          const SizedBox(width: 10),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'TERATUR POS',
-                style: AppTypography.headlineSm.copyWith(
-                  fontSize: 17,
-                  color: AppColors.onSurface,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  height: 1.15,
-                ),
-              ),
-              Text(
-                'POINT OF SALE',
-                style: AppTypography.labelXs.copyWith(
-                  color: AppColors.onSurfaceVariant,
-                  letterSpacing: 0.8,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
 
-          // Status Pills (Scrollable on narrow screens)
+          // Status Pills (Outlet, Shift, Sync)
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  // Outlet Pill
                   _StatusPill(
                     backgroundColor: AppColors.surfaceContainerLow,
                     icon: Icons.store_rounded,
@@ -113,8 +81,6 @@ class TopNavBar extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                   const SizedBox(width: 8),
-
-                  // Shift Pill
                   BlocBuilder<ShiftCubit, ShiftState>(
                     builder: (context, state) {
                       if (state is ShiftActive) {
@@ -138,8 +104,6 @@ class TopNavBar extends StatelessWidget {
                     },
                   ),
                   const SizedBox(width: 8),
-
-                  // Offline Queue Pill (tetap membuka modal antrean sinkronisasi SQLite)
                   FutureBuilder<int>(
                     future: AppDatabase.instance.getPendingTransactionCount(),
                     builder: (context, snapshot) {
@@ -175,67 +139,264 @@ class TopNavBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
 
-          // Navigation & Action Group
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Tab Kasir POS
-              _NavTabButton(
-                icon: Icons.point_of_sale_rounded,
-                label: 'Kasir POS',
-                isActive: activeTabIndex == 0,
-                onTap: () => onTabChanged(0),
-              ),
-              const SizedBox(width: 6),
-
-              // Tab Riwayat Transaksi
-              _NavTabButton(
-                icon: Icons.receipt_long_rounded,
-                label: 'Riwayat',
-                isActive: activeTabIndex == 1,
-                onTap: () => onTabChanged(1),
-              ),
-              const SizedBox(width: 4),
-
-              // Buka / Tutup Shift
-              BlocBuilder<ShiftCubit, ShiftState>(
-                builder: (context, shiftState) {
-                  final isOpen = shiftState is ShiftActive;
-                  return _NavGhostButton(
-                    icon: isOpen
-                        ? Icons.lock_clock_rounded
-                        : Icons.schedule_rounded,
-                    label: isOpen ? 'Tutup Shift' : 'Buka Shift',
-                    accentColor: isOpen ? AppColors.errorStrong : null,
-                    onTap: () {
-                      if (isOpen) {
-                        showCloseShiftDialog(context, shiftState.session);
-                      } else {
-                        showOpenShiftDialog(context);
-                      }
-                    },
-                  );
-                },
-              ),
-              const SizedBox(width: 4),
-
-              // Refresh Menu
-              _NavGhostButton(
-                icon: Icons.sync_rounded,
-                label: 'Refresh',
-                onTap: () => context.read<CatalogCubit>().fetchCatalog(),
-              ),
-            ],
+          // Toggle SPA: Kasir POS & Riwayat Transaksi (Icon Only)
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.outlineVariant),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _IconToggleSegment(
+                  icon: Icons.point_of_sale_rounded,
+                  tooltip: 'Kasir POS',
+                  isActive: activeTabIndex == 0,
+                  onTap: () => onTabChanged(0),
+                ),
+                const SizedBox(width: 4),
+                _IconToggleSegment(
+                  icon: Icons.history_rounded,
+                  tooltip: 'Riwayat Transaksi',
+                  isActive: activeTabIndex == 1,
+                  onTap: () => onTabChanged(1),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
 
-          const SizedBox(width: 12),
+          // Dropdown Kelola Shift (Sejajar lurus di bawah tombol Shift)
+          BlocBuilder<ShiftCubit, ShiftState>(
+            builder: (context, shiftState) {
+              if (shiftState is ShiftActive) {
+                final session = shiftState.session;
+                return MenuAnchor(
+                  alignmentOffset: const Offset(0, 6),
+                  style: MenuStyle(
+                    backgroundColor:
+                        const WidgetStatePropertyAll(AppColors.surface),
+                    surfaceTintColor:
+                        const WidgetStatePropertyAll(Colors.transparent),
+                    elevation: const WidgetStatePropertyAll(8),
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    shape: WidgetStatePropertyAll(
+                      RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: const BorderSide(color: AppColors.outlineVariant),
+                      ),
+                    ),
+                  ),
+                  menuChildren: [
+                    MenuItemButton(
+                      onPressed: () {
+                        showShiftReportModal(
+                          context,
+                          shift: session,
+                          startingCashIdr: session.startingCashIdr,
+                          shiftName: session.shiftName == 'evening'
+                              ? 'Shift Sore / Malam'
+                              : 'Shift Pagi',
+                          openedAt: session.openedAt.toLocal(),
+                          defaultReportZ: false,
+                          lockReportType: true,
+                        );
+                      },
+                      style: MenuItemButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.analytics_rounded,
+                              size: 18,
+                              color: AppColors.primaryStrong,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Laporan X (Audit)',
+                                style: AppTypography.labelMd.copyWith(
+                                  color: AppColors.onSurface,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                'Cek kas berjalan tanpa tutup shift',
+                                style: AppTypography.labelXs.copyWith(
+                                  color: AppColors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(
+                      height: 8,
+                      thickness: 1,
+                      color: AppColors.surfaceContainerHigh,
+                    ),
+                    MenuItemButton(
+                      onPressed: () => showCloseShiftDialog(context, session),
+                      style: MenuItemButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: AppColors.dangerBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.lock_clock_rounded,
+                              size: 18,
+                              color: AppColors.errorStrong,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Tutup Shift',
+                                style: AppTypography.labelMd.copyWith(
+                                  color: AppColors.errorStrong,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'Rekonsiliasi kas & cetak Laporan Z',
+                                style: AppTypography.labelXs.copyWith(
+                                  color: AppColors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  builder: (context, controller, child) {
+                    return Tooltip(
+                      message: 'Kelola Shift & Laporan',
+                      child: Material(
+                        color: controller.isOpen
+                            ? AppColors.primaryContainer
+                            : AppColors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          onTap: () {
+                            if (controller.isOpen) {
+                              controller.close();
+                            } else {
+                              controller.open();
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(10),
+                          hoverColor: AppColors.surfaceContainerHigh,
+                          child: Container(
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: controller.isOpen
+                                    ? AppColors.primary
+                                    : AppColors.outlineVariant,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.assignment_turned_in_rounded,
+                                  size: 18,
+                                  color: AppColors.primaryStrong,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Shift',
+                                  style: AppTypography.labelMd.copyWith(
+                                    color: controller.isOpen
+                                        ? AppColors.onPrimaryContainer
+                                        : AppColors.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  controller.isOpen
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: controller.isOpen
+                                      ? AppColors.onPrimaryContainer
+                                      : AppColors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }
+
+              return _NavIconButton(
+                icon: Icons.lock_open_rounded,
+                tooltip: 'Buka Shift Kasir',
+                iconColor: AppColors.primaryStrong,
+                onTap: () => showOpenShiftDialog(context),
+              );
+            },
+          ),
+          const SizedBox(width: 8),
+
+          // Refresh Menu (Icon Only)
+          _NavIconButton(
+            icon: Icons.sync_rounded,
+            tooltip: 'Muat Ulang Menu',
+            onTap: () => context.read<CatalogCubit>().fetchCatalog(),
+          ),
+          const SizedBox(width: 8),
 
           // Cashier Badge
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: AppColors.surfaceContainerLow,
               borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.outlineVariant),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -253,7 +414,7 @@ class TopNavBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Text(
                   cashierName,
                   style: AppTypography.labelSm.copyWith(
@@ -273,26 +434,10 @@ class TopNavBar extends StatelessWidget {
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Material(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
-                      onTap: () => showSettingsModal(context),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.outlineVariant),
-                        ),
-                        child: const Icon(
-                          Icons.settings_rounded,
-                          color: AppColors.onSurfaceVariant,
-                          size: 20,
-                        ),
-                      ),
-                    ),
+                  _NavIconButton(
+                    icon: Icons.settings_rounded,
+                    tooltip: 'Pengaturan',
+                    onTap: () => showSettingsModal(context),
                   ),
                   if (hasUpdate)
                     Positioned(
@@ -314,26 +459,6 @@ class TopNavBar extends StatelessWidget {
                 ],
               );
             },
-          ),
-          const SizedBox(width: 8),
-
-          // Logout Button (Danger Tint)
-          Material(
-            color: AppColors.dangerBg,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              onTap: () => context.read<AuthCubit>().logout(),
-              borderRadius: BorderRadius.circular(10),
-              child: const SizedBox(
-                width: 40,
-                height: 40,
-                child: Icon(
-                  Icons.logout_rounded,
-                  color: AppColors.errorStrong,
-                  size: 20,
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -399,52 +524,42 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-class _NavTabButton extends StatelessWidget {
+class _IconToggleSegment extends StatelessWidget {
   final IconData icon;
-  final String label;
+  final String tooltip;
   final bool isActive;
   final VoidCallback onTap;
 
-  const _NavTabButton({
+  const _IconToggleSegment({
     required this.icon,
-    required this.label,
+    required this.tooltip,
     required this.isActive,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: isActive ? AppColors.primaryContainer : Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        hoverColor: isActive
-            ? AppColors.primaryContainer
-            : AppColors.surfaceContainerHigh,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: isActive
-                    ? AppColors.onPrimaryContainer
-                    : AppColors.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppTypography.labelMd.copyWith(
-                  color: isActive
-                      ? AppColors.onPrimaryContainer
-                      : AppColors.onSurfaceVariant,
-                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                ),
-              ),
-            ],
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: isActive ? AppColors.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: isActive
+              ? AppColors.primaryContainer
+              : AppColors.surfaceContainerHigh,
+          child: SizedBox(
+            width: 36,
+            height: 30,
+            child: Icon(
+              icon,
+              size: 19,
+              color: isActive
+                  ? AppColors.onPrimaryContainer
+                  : AppColors.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -452,43 +567,42 @@ class _NavTabButton extends StatelessWidget {
   }
 }
 
-class _NavGhostButton extends StatelessWidget {
+class _NavIconButton extends StatelessWidget {
   final IconData icon;
-  final String label;
-  final Color? accentColor;
+  final String tooltip;
+  final Color? iconColor;
   final VoidCallback onTap;
 
-  const _NavGhostButton({
+  const _NavIconButton({
     required this.icon,
-    required this.label,
-    this.accentColor,
+    required this.tooltip,
+    this.iconColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = accentColor ?? AppColors.onSurfaceVariant;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        hoverColor: AppColors.surfaceContainerHigh,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppTypography.labelMd.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: AppColors.surfaceContainerHigh,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.outlineVariant),
+            ),
+            child: Icon(
+              icon,
+              color: iconColor ?? AppColors.onSurfaceVariant,
+              size: 20,
+            ),
           ),
         ),
       ),
